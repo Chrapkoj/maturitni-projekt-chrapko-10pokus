@@ -15,13 +15,9 @@ from game import SERVER_URL, spust_hru
 def spust_web_server():
     projekt_slozka = Path(__file__).resolve().parent.parent
     web_cesta = projekt_slozka / "web" / "app.py"
-    pripojeni_cesta = projekt_slozka / "pripojeni.py"
 
     if not web_cesta.exists():
         print("[WEB] CHYBA: web/app.py nenalezen")
-        return None, None
-    if not pripojeni_cesta.exists():
-        print("[WEB] CHYBA: pripojeni.py nenalezen! Zkopiruj pripojeni.example.py jako pripojeni.py")
         return None, None
 
     log_cesta = projekt_slozka / "flask.log"

@@ -1,41 +1,39 @@
--- vytvoreni databaze
-CREATE DATABASE IF NOT EXISTS flappy;
+-- zapnuti cizich klicu v SQLite3
+PRAGMA foreign_keys = ON;
 
-USE flappy;
-
--- tabulka user (Id, Jmeno, Heslo)
+-- tabulka user (id, jmeno, heslo)
 CREATE TABLE IF NOT EXISTS user (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    jmeno VARCHAR(50) NOT NULL UNIQUE,
-    heslo VARCHAR(255) NOT NULL
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    jmeno TEXT NOT NULL UNIQUE,
+    heslo TEXT NOT NULL
 );
 
--- tabulka pro nastaveni (Id, Key binds)
+-- tabulka pro nastaveni klaves (1:1 s user)
 CREATE TABLE IF NOT EXISTS nastaveni (
-    id INT PRIMARY KEY,
-    key_binds VARCHAR(50) NOT NULL DEFAULT 'up',
+    id INTEGER PRIMARY KEY,
+    key_binds TEXT NOT NULL DEFAULT 'up',
     FOREIGN KEY (id) REFERENCES user(id)
 );
 
--- tabulka pro hru (Id, Score, Cas)
+-- tabulka pro odehrane hry (1:N s user)
 CREATE TABLE IF NOT EXISTS hra (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    score INT NOT NULL DEFAULT 0,
-    cas INT NOT NULL DEFAULT 0,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    cas INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (user_id) REFERENCES user(id)
 );
 
--- tabulka tag (slouzi jako achievementy za 20, 50, 60 a 100 trubek)
+-- tabulka tag (achievementy za 20, 50, 60 a 100 trubek)
 CREATE TABLE IF NOT EXISTS tag (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    nazev VARCHAR(50) NOT NULL UNIQUE
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nazev TEXT NOT NULL UNIQUE
 );
 
--- spojovaci tabulka pro hru a tagy (achievementy)
+-- spojovaci tabulka pro hru a achievementy (M:N)
 CREATE TABLE IF NOT EXISTS hra_tag (
-    hra_id INT NOT NULL,
-    tag_id INT NOT NULL,
+    hra_id INTEGER NOT NULL,
+    tag_id INTEGER NOT NULL,
     PRIMARY KEY (hra_id, tag_id),
     FOREIGN KEY (hra_id) REFERENCES hra(id),
     FOREIGN KEY (tag_id) REFERENCES tag(id)

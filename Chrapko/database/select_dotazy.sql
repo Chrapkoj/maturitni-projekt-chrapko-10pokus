@@ -1,15 +1,15 @@
--- SELECT dotazy pro databazi flappy
-USE flappy;
+-- SELECT dotazy pro SQLite3 databazi flappy.db
 
--- 1. vsechny hry s jmenem hrace a achievementy (JOIN, ORDER BY)
-SELECT hra.id, user.jmeno, hra.score, hra.cas,
-       GROUP_CONCAT(tag.nazev SEPARATOR ', ') AS achievementy
+-- 1. top 10 her s jmenem hrace a achievementy (JOIN, GROUP BY, ORDER BY)
+SELECT user.jmeno, hra.score, hra.cas,
+       GROUP_CONCAT(tag.nazev, ', ') AS achievementy
 FROM hra
 JOIN user ON hra.user_id = user.id
 LEFT JOIN hra_tag ON hra.id = hra_tag.hra_id
 LEFT JOIN tag ON hra_tag.tag_id = tag.id
 GROUP BY hra.id, user.jmeno, hra.score, hra.cas
-ORDER BY hra.score DESC;
+ORDER BY hra.score DESC, hra.cas ASC
+LIMIT 10;
 
 -- 2. hry se skore aspon 50 (JOIN, WHERE, ORDER BY)
 SELECT user.jmeno, hra.score, hra.cas

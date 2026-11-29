@@ -1,76 +1,18 @@
-# skript pro vytvoreni tabulek a zakladnich achievementu v MySQL databazi
-import os
-import sys
-import mysql.connector
+# vytvoreni SQLite3 databaze flappy.db a vlozeni vzorovych dat
+from pathlib import Path
+import sqlite3
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pripojeni
+SLOZKA_DB = Path(__file__).resolve().parent / "database"
+DB_CESTA = SLOZKA_DB / "flappy.db"
 
-try:
-    conn = mysql.connector.connect(
-        host=pripojeni.HOST,
-        user=pripojeni.USER,
-        password=pripojeni.PASSWORD,
-        database=pripojeni.DATABASE,
-        use_pure=True,
-    )
-    cursor = conn.cursor()
+conn = sqlite3.connect(DB_CESTA)
 
-    # tabulka uzivatelu
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS user (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            jmeno VARCHAR(50) NOT NULL UNIQUE,
-            heslo VARCHAR(255) NOT NULL
-        )
-    """)
+# vytvoreni tabulek z tabulky.sql
+conn.executescript((SLOZKA_DB / "tabulky.sql").read_text(encoding="utf-8"))
 
-    # tabulka nastaveni klaves (1:1 s user)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS nastaveni (
-            id INT PRIMARY KEY,
-            key_binds VARCHAR(50) NOT NULL DEFAULT 'up',
-            FOREIGN KEY (id) REFERENCES user(id)
-        )
-    """)
+# vlozeni vzorovych dat a 4 achievementu z vzorova_data.sql
+conn.executescript((SLOZKA_DB / "vzorova_data.sql").read_text(encoding="utf-8"))
 
-    # tabulka odehranych her (1:N s user)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS hra (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT NOT NULL,
-            score INT NOT NULL DEFAULT 0,
-            cas INT NOT NULL DEFAULT 0,
-            FOREIGN KEY (user_id) REFERENCES user(id)
-        )
-    """)
-
-    # tabulka tagu = achievementy za 20, 50, 60 a 100 trubek
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS tag (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            nazev VARCHAR(50) NOT NULL UNIQUE
-        )
-    """)
-
-    # spojovaci tabulka hra <-> tag (M:N)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS hra_tag (
-            hra_id INT NOT NULL,
-            tag_id INT NOT NULL,
-            PRIMARY KEY (hra_id, tag_id),
-            FOREIGN KEY (hra_id) REFERENCES hra(id),
-            FOREIGN KEY (tag_id) REFERENCES tag(id)
-        )
-    """)
-
-    # vlozeni 4 zakladnich achievementu
-    for nazev in ("20 trubek", "50 trubek", "60 trubek", "100 trubek"):
-        cursor.execute("INSERT IGNORE INTO tag (nazev) VALUES (%s)", (nazev,))
-
-    conn.commit()
-    cursor.close()
-    conn.close()
-    print("Tabulky user, nastaveni, hra, tag a hra_tag jsou v poradku.")
-except mysql.connector.Error as e:
-    print(f"Chyba pri pripojeni k databazi: {e}")
+conn.commit()
+conn.close()
+print("SQLite3 databaze je pripravena:", DB_CESTA)

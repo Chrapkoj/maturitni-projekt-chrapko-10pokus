@@ -24,42 +24,8 @@
 
     <div class="obsah">
         <h1>Flappy Bird</h1>
-        <p>Maturitni projekt hry Flappy Bird v Pythonu (Pygame) s databazi MySQL a webem ve Flasku.</p>
+        <p>Maturitni projekt hry Flappy Bird v Pythonu (Pygame) s databazi SQLite3 a webem ve Flasku.</p>
         <p>Autor: Jakub Chrapko</p>
-
-        {% if hrac %}
-            <h2>Moje posledni hry</h2>
-            {% if moje_hry %}
-                <table>
-                    <tr>
-                        <th>Skore</th>
-                        <th>Cas</th>
-                        <th>Achievementy</th>
-                    </tr>
-                    {% for score, cas, tagy in moje_hry %}
-                    <tr>
-                        <td>{{ score }}</td>
-                        <td>{{ cas }} s</td>
-                        <td>
-                            {% if tagy %}
-                                {% for nazev in tagy.split(', ') %}
-                                    {% if nazev in ach_obrazky %}
-                                        <img class="ach-ikona" src="/obrazek/{{ ach_obrazky[nazev] }}" alt="{{ nazev }}" title="{{ nazev }}">
-                                    {% else %}
-                                        {{ nazev }}
-                                    {% endif %}
-                                {% endfor %}
-                            {% else %}
-                                -
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </table>
-            {% else %}
-                <p>Zatim zadne ulozene hry.</p>
-            {% endif %}
-        {% endif %}
     </div>
 </body>
 </html>

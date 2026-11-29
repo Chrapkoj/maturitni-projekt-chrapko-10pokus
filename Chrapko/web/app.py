@@ -1,21 +1,16 @@
-# webova cast projektu Flappy Bird ve Flasku + API pro hru
-import os
+# webova cast projektu Flappy Bird ve Flasku + SQLite3 databaze + API pro hru
 import secrets
-import sys
+import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
-import mysql.connector
-import mysql.connector.errors
 
 WEB_SLOZKA = Path(__file__).resolve().parent
 PROJEKT_SLOZKA = WEB_SLOZKA.parent
+DB_CESTA = PROJEKT_SLOZKA / "database" / "flappy.db"
 OBRAZKY_SLOZKA = PROJEKT_SLOZKA / "src" / "obrazky"
 DIAGRAMY_SLOZKA = PROJEKT_SLOZKA / "docs" / "diagramy"
-
-sys.path.insert(0, str(PROJEKT_SLOZKA))
-import pripojeni
 
 app = Flask(__name__, template_folder=str(WEB_SLOZKA), static_folder=str(WEB_SLOZKA / "static"))
 app.secret_key = "flappy_secret_2026_chrapko"
@@ -40,68 +35,66 @@ ACH_OBRAZKY = {
 }
 
 
-# pripojeni k MySQL databazi pres pripojeni.py
+# overeni hesla (podporuje jak zahashovane heslo z registrace, tak kratke vzorove heslo)
+def over_heslo(ulozene, zadane):
+    if ulozene.startswith("pbkdf2:") or ulozene.startswith("scrypt:"):
+        return check_password_hash(ulozene, zadane)
+    return ulozene == zadane
+
+
+# pripojeni k SQLite3 databazi
 def get_db():
-    return mysql.connector.connect(
-        host=pripojeni.HOST,
-        user=pripojeni.USER,
-        password=pripojeni.PASSWORD,
-        database=pripojeni.DATABASE,
-        use_pure=True,
-        connection_timeout=3,
-    )
+    conn = sqlite3.connect(DB_CESTA)
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
 
 
-# vytvoreni tabulek pri startu pokud neexistuji
+# vytvoreni tabulek a 4 achievementu pri startu pokud jeste neexistuji
 def _init_db():
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS user (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                jmeno VARCHAR(50) NOT NULL UNIQUE,
-                heslo VARCHAR(255) NOT NULL
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS nastaveni (
-                id INT PRIMARY KEY,
-                key_binds VARCHAR(50) NOT NULL DEFAULT 'up',
-                FOREIGN KEY (id) REFERENCES user(id)
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS hra (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                user_id INT NOT NULL,
-                score INT NOT NULL DEFAULT 0,
-                cas INT NOT NULL DEFAULT 0,
-                FOREIGN KEY (user_id) REFERENCES user(id)
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS tag (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                nazev VARCHAR(50) NOT NULL UNIQUE
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS hra_tag (
-                hra_id INT NOT NULL,
-                tag_id INT NOT NULL,
-                PRIMARY KEY (hra_id, tag_id),
-                FOREIGN KEY (hra_id) REFERENCES hra(id),
-                FOREIGN KEY (tag_id) REFERENCES tag(id)
-            )
-        """)
-        for _, nazev, _ in ACHIEVEMENTY:
-            cursor.execute("INSERT IGNORE INTO tag (nazev) VALUES (%s)", (nazev,))
-        conn.commit()
-        cursor.close()
-        conn.close()
-    except Exception:
-        pass
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            jmeno TEXT NOT NULL UNIQUE,
+            heslo TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS nastaveni (
+            id INTEGER PRIMARY KEY,
+            key_binds TEXT NOT NULL DEFAULT 'up',
+            FOREIGN KEY (id) REFERENCES user(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS hra (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            score INTEGER NOT NULL DEFAULT 0,
+            cas INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (user_id) REFERENCES user(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tag (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nazev TEXT NOT NULL UNIQUE
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS hra_tag (
+            hra_id INTEGER NOT NULL,
+            tag_id INTEGER NOT NULL,
+            PRIMARY KEY (hra_id, tag_id),
+            FOREIGN KEY (hra_id) REFERENCES hra(id),
+            FOREIGN KEY (tag_id) REFERENCES tag(id)
+        )
+    """)
+    for _, nazev, _ in ACHIEVEMENTY:
+        cursor.execute("INSERT OR IGNORE INTO tag (nazev) VALUES (?)", (nazev,))
+    conn.commit()
+    conn.close()
 
 
 _init_db()
@@ -111,33 +104,7 @@ _init_db()
 @app.route("/")
 @app.route("/index.html")
 def home():
-    moje_hry = []
-    if session.get("user_id"):
-        try:
-            conn = get_db()
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT h.score, h.cas,
-                       GROUP_CONCAT(t.nazev ORDER BY t.id SEPARATOR ', ') AS tagy
-                FROM hra h
-                LEFT JOIN hra_tag ht ON h.id = ht.hra_id
-                LEFT JOIN tag t ON ht.tag_id = t.id
-                WHERE h.user_id = %s
-                GROUP BY h.id, h.score, h.cas
-                ORDER BY h.id DESC
-                LIMIT 5
-            """, (session["user_id"],))
-            moje_hry = cursor.fetchall()
-            cursor.close()
-            conn.close()
-        except Exception:
-            pass
-    return render_template(
-        "index.html",
-        hrac=session.get("username"),
-        moje_hry=moje_hry,
-        ach_obrazky=ACH_OBRAZKY,
-    )
+    return render_template("index.html", hrac=session.get("username"))
 
 
 # registrace noveho uzivatele
@@ -152,26 +119,24 @@ def register():
         if not username or not password:
             error = "Zadej jmeno i heslo."
         else:
+            conn = get_db()
             try:
-                conn = get_db()
                 cursor = conn.cursor()
                 cursor.execute(
-                    "INSERT INTO user (jmeno, heslo) VALUES (%s, %s)",
+                    "INSERT INTO user (jmeno, heslo) VALUES (?, ?)",
                     (username, generate_password_hash(password, method="pbkdf2:sha256")),
                 )
                 user_id = cursor.lastrowid
                 cursor.execute(
-                    "INSERT INTO nastaveni (id, key_binds) VALUES (%s, %s)",
+                    "INSERT INTO nastaveni (id, key_binds) VALUES (?, ?)",
                     (user_id, "up"),
                 )
                 conn.commit()
-                cursor.close()
-                conn.close()
                 return redirect(url_for("login"))
-            except mysql.connector.errors.IntegrityError:
+            except sqlite3.IntegrityError:
                 error = "Toto jmeno je jiz obsazeno."
-            except mysql.connector.Error as e:
-                error = f"Chyba databaze: {e}"
+            finally:
+                conn.close()
     return render_template("registrace.html", hrac=session.get("username"), error=error)
 
 
@@ -183,22 +148,18 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        try:
-            conn = get_db()
-            cursor = conn.cursor()
-            cursor.execute("SELECT id, heslo FROM user WHERE jmeno = %s", (username,))
-            row = cursor.fetchone()
-            cursor.close()
-            conn.close()
-            if row and check_password_hash(row[1], password):
-                session.permanent = True
-                session["user_id"] = row[0]
-                session["username"] = username
-                return redirect(url_for("home"))
-            else:
-                error = "Nespravne jmeno nebo heslo."
-        except mysql.connector.Error as e:
-            error = f"Chyba databaze: {e}"
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, heslo FROM user WHERE jmeno = ?", (username,))
+        row = cursor.fetchone()
+        conn.close()
+        if row and over_heslo(row[1], password):
+            session.permanent = True
+            session["user_id"] = row[0]
+            session["username"] = username
+            return redirect(url_for("home"))
+        else:
+            error = "Nespravne jmeno nebo heslo."
     return render_template("login.html", hrac=session.get("username"), error=error)
 
 
@@ -219,7 +180,7 @@ def leaderboard():
         cursor = conn.cursor()
         cursor.execute("""
             SELECT u.jmeno, h.score, h.cas,
-                   GROUP_CONCAT(t.nazev ORDER BY t.id SEPARATOR ', ') AS tagy
+                   GROUP_CONCAT(t.nazev, ', ') AS tagy
             FROM hra h
             JOIN user u ON h.user_id = u.id
             LEFT JOIN hra_tag ht ON h.id = ht.hra_id
@@ -229,7 +190,6 @@ def leaderboard():
             LIMIT 10
         """)
         scores = cursor.fetchall()
-        cursor.close()
         conn.close()
     except Exception:
         scores = []
@@ -276,31 +236,29 @@ def api_login():
     data = request.get_json(silent=True) or {}
     username = data.get("username", "").strip()
     password = data.get("password", "")
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT u.id, u.heslo, n.key_binds "
-            "FROM user u LEFT JOIN nastaveni n ON u.id = n.id "
-            "WHERE u.jmeno = %s",
-            (username,),
-        )
-        row = cursor.fetchone()
-        cursor.close()
-        conn.close()
-        if row and check_password_hash(row[1], password):
-            token = secrets.token_hex(16)
-            active_tokens[token] = row[0]
-            key_binds = row[2] if row[2] else "up"
-            return jsonify({
-                "success": True,
-                "token": token,
-                "username": username,
-                "key_binds": key_binds,
-            })
-        return jsonify({"success": False, "error": "Nespravne jmeno nebo heslo."})
-    except mysql.connector.Error as e:
-        return jsonify({"success": False, "error": f"Chyba databaze: {e}"})
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT u.id, u.heslo, n.key_binds "
+        "FROM user u LEFT JOIN nastaveni n ON u.id = n.id "
+        "WHERE u.jmeno = ?",
+        (username,),
+    )
+    row = cursor.fetchone()
+    conn.close()
+
+    if row and over_heslo(row[1], password):
+        token = secrets.token_hex(16)
+        active_tokens[token] = row[0]
+        key_binds = row[2] if row[2] else "up"
+        return jsonify({
+            "success": True,
+            "token": token,
+            "username": username,
+            "key_binds": key_binds,
+        })
+    return jsonify({"success": False, "error": "Nespravne jmeno nebo heslo."})
 
 
 # API pro ulozeni skore, casu a ziskanych achievementu ze hry
@@ -313,33 +271,30 @@ def api_score():
     user_id = active_tokens.get(token)
     if not user_id:
         return jsonify({"success": False, "error": "Neplatny token."})
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO hra (user_id, score, cas) VALUES (%s, %s, %s)",
-            (user_id, score, cas),
-        )
-        hra_id = cursor.lastrowid
 
-        # automaticky zapis ziskanych achievementu (20, 50, 60, 100 trubek)
-        for limit, nazev, _ in ACHIEVEMENTY:
-            if score >= limit:
-                cursor.execute("INSERT IGNORE INTO tag (nazev) VALUES (%s)", (nazev,))
-                cursor.execute("SELECT id FROM tag WHERE nazev = %s", (nazev,))
-                tag_row = cursor.fetchone()
-                if tag_row:
-                    cursor.execute(
-                        "INSERT IGNORE INTO hra_tag (hra_id, tag_id) VALUES (%s, %s)",
-                        (hra_id, tag_row[0]),
-                    )
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO hra (user_id, score, cas) VALUES (?, ?, ?)",
+        (user_id, score, cas),
+    )
+    hra_id = cursor.lastrowid
 
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({"success": True})
-    except mysql.connector.Error as e:
-        return jsonify({"success": False, "error": f"Chyba databaze: {e}"})
+    # automaticky zapis ziskanych achievementu (20, 50, 60, 100 trubek)
+    for limit, nazev, _ in ACHIEVEMENTY:
+        if score >= limit:
+            cursor.execute("INSERT OR IGNORE INTO tag (nazev) VALUES (?)", (nazev,))
+            cursor.execute("SELECT id FROM tag WHERE nazev = ?", (nazev,))
+            tag_row = cursor.fetchone()
+            if tag_row:
+                cursor.execute(
+                    "INSERT OR IGNORE INTO hra_tag (hra_id, tag_id) VALUES (?, ?)",
+                    (hra_id, tag_row[0]),
+                )
+
+    conn.commit()
+    conn.close()
+    return jsonify({"success": True})
 
 
 # API pro ulozeni klavesy z Settings ve hre
@@ -351,20 +306,16 @@ def api_keybind():
     user_id = active_tokens.get(token)
     if not user_id:
         return jsonify({"success": False, "error": "Neplatny token."})
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO nastaveni (id, key_binds) VALUES (%s, %s) "
-            "ON DUPLICATE KEY UPDATE key_binds = %s",
-            (user_id, key_binds, key_binds),
-        )
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({"success": True})
-    except mysql.connector.Error as e:
-        return jsonify({"success": False, "error": f"Chyba databaze: {e}"})
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT OR REPLACE INTO nastaveni (id, key_binds) VALUES (?, ?)",
+        (user_id, key_binds),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"success": True})
 
 
 if __name__ == "__main__":
