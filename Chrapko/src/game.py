@@ -34,6 +34,13 @@ def zjisti_achievementy(score):
     return ziskane
 
 
+def aktualizuj_skore(skore, trubka, bird_x):
+    if not trubka["projeta"] and trubka["x"] < bird_x:
+        trubka["projeta"] = True
+        return skore + 1
+    return skore
+
+
 # odeslani skore a casu na Flask /api/score (ten ulozi i achievementy do DB)
 def odesli_skore_api(token, score, cas, vysledek_box):
     def _vlakno():
@@ -214,9 +221,7 @@ def spust_hru(screen, fly_up_key=pygame.K_UP, auth_token=None, jmeno_hrace="HOST
                 horni_rect = trubka_nahore.get_rect(midbottom=(t["x"], t["mezera_y"] - MEZERA // 2))
                 dolni_rect = trubka_dole.get_rect(midtop=(t["x"], t["mezera_y"] + MEZERA // 2))
 
-                if not t["projeta"] and t["x"] < bird_x:
-                    t["projeta"] = True
-                    skore += 1
+                skore = aktualizuj_skore(skore, t, bird_x)
 
                 if ptak_hitbox.colliderect(horni_rect) or ptak_hitbox.colliderect(dolni_rect):
                     konec_kola()
