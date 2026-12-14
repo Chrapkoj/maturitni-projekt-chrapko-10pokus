@@ -1,20 +1,23 @@
-# zakladni logika hry Flappy Bird + posilani skore pres Flask API
+# hlavni logika hry Flappy Bird a ukladani skore na Flask API
 import json
-from pathlib import Path
+import os
 import random
-import threading
 import urllib.request
 import pygame
 
-# zakladni nastaveni okna a hry
+# zakladni nastaveni okna a fyziky hry
 SIRKA = 800
 VYSKA = 600
 ZEM_Y = 505
 GRAVITACE = 0.45
 SKOK = -8.5
-RYCHLOST_TRUBEK = 4
+ZAKLADNI_RYCHLOST = 4.0
+MAX_RYCHLOST = 8.0
+ZRYCHLENI = 0.001
 MEZERA = 165
 SERVER_URL = "http://localhost:5000"
+
+SLOZKA_OBRAZKY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "obrazky")
 
 # 4 achievementy za projete trubky
 ACHIEVEMENTY = [
@@ -25,7 +28,7 @@ ACHIEVEMENTY = [
 ]
 
 
-# vrati seznam ziskanych achievementu podle skore
+# zjisti jake achievementy hrac ziskal podle skore
 def zjisti_achievementy(score):
     ziskane = []
     for limit, nazev, soubor in ACHIEVEMENTY:
@@ -34,6 +37,7 @@ def zjisti_achievementy(score):
     return ziskane
 
 
+# pricte bod kdyz ptak proleti kolem trubky
 def aktualizuj_skore(skore, trubka, bird_x):
     if not trubka["projeta"] and trubka["x"] < bird_x:
         trubka["projeta"] = True
@@ -41,128 +45,80 @@ def aktualizuj_skore(skore, trubka, bird_x):
     return skore
 
 
-# odeslani skore a casu na Flask /api/score (ten ulozi i achievementy do DB)
-def odesli_skore_api(token, score, cas, vysledek_box):
-    def _vlakno():
-        try:
-            telo = json.dumps({"token": token, "score": score, "cas": cas}).encode("utf-8")
-            req = urllib.request.Request(
-                f"{SERVER_URL}/api/score",
-                data=telo,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                if data.get("success"):
-                    vysledek_box["zprava"] = "SKORE ULOZENO DO DB"
-                    vysledek_box["ok"] = True
-                else:
-                    vysledek_box["zprava"] = "CHYBA UKLADANI DO DB"
-        except Exception:
-            vysledek_box["zprava"] = "SERVER / DB NEDOSTUPNA"
-
-    threading.Thread(target=_vlakno, daemon=True).start()
+# odesle vysledek kola na Flask /api/score
+def odesli_skore(token, score, cas):
+    if not token:
+        return
+    try:
+        telo = json.dumps({"token": token, "score": score, "cas": cas}).encode("utf-8")
+        req = urllib.request.Request(
+            SERVER_URL + "/api/score",
+            data=telo,
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(req, timeout=3).close()
+    except Exception:
+        pass
 
 
-# spusteni samotne hry, vraci "menu" nebo "quit"
+# spusteni hry, vraci "menu" nebo "quit"
 def spust_hru(screen, fly_up_key=pygame.K_UP, auth_token=None, jmeno_hrace="HOST"):
     clock = pygame.time.Clock()
-    slozka = Path(__file__).resolve().parent / "obrazky"
 
-    # nacteni obrazku hry
-    pozadi = pygame.transform.smoothscale(
-        pygame.image.load(slozka / "background-night.png").convert(), (SIRKA, VYSKA)
-    )
-    zem_obr = pygame.transform.smoothscale(
-        pygame.image.load(slozka / "base.png").convert(), (340, VYSKA - ZEM_Y)
-    )
-    trubka_dole = pygame.transform.smoothscale(
-        pygame.image.load(slozka / "pipe-green.png").convert_alpha(), (70, 450)
-    )
+    # nacteni obrazku
+    pozadi = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "background-night.png")).convert()
+    pozadi = pygame.transform.smoothscale(pozadi, (SIRKA, VYSKA))
+
+    zem_obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "base.png")).convert()
+    zem_obr = pygame.transform.smoothscale(zem_obr, (340, VYSKA - ZEM_Y))
+
+    trubka_dole = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "pipe-green.png")).convert_alpha()
+    trubka_dole = pygame.transform.smoothscale(trubka_dole, (70, 450))
     trubka_nahore = pygame.transform.flip(trubka_dole, False, True)
 
-    ptak_obr = pygame.transform.smoothscale(
-        pygame.image.load(slozka / "redbird-upflap.png").convert_alpha(), (50, 35)
-    )
+    ptak_obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "redbird-upflap.png")).convert_alpha()
+    ptak_obr = pygame.transform.smoothscale(ptak_obr, (50, 35))
 
-    # cisla pro vykresleni skore
+    # cisla pro skore
     cisla = {}
     for i in range(10):
-        obr = pygame.image.load(slozka / f"{i}.png").convert_alpha()
+        obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, str(i) + ".png")).convert_alpha()
         cisla[str(i)] = pygame.transform.smoothscale(obr, (32, 48))
 
-    gameover_obr = pygame.transform.smoothscale(
-        pygame.image.load(slozka / "gameover.png").convert_alpha(), (300, 66)
-    )
-    gameover_panel_obr = pygame.transform.smoothscale(
-        pygame.image.load(slozka / "gameover_panel.png").convert(), (480, 236)
-    )
+    gameover_obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "gameover.png")).convert_alpha()
+    gameover_obr = pygame.transform.smoothscale(gameover_obr, (300, 66))
 
-    # nacteni 4 PNG obrazku pro achievementy (20, 50, 60, 100 trubek)
+    gameover_panel_obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "gameover_panel.png")).convert()
+    gameover_panel_obr = pygame.transform.smoothscale(gameover_panel_obr, (480, 236))
+
+    # obrazky achievementu
     ach_obrazky = {}
     for _, nazev, soubor in ACHIEVEMENTY:
-        ach_obrazky[nazev] = pygame.transform.smoothscale(
-            pygame.image.load(slozka / soubor).convert_alpha(), (92, 92)
-        )
+        obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, soubor)).convert_alpha()
+        ach_obrazky[nazev] = pygame.transform.smoothscale(obr, (92, 92))
 
-    font_velky = pygame.font.Font(slozka / "flappy-font.ttf", 30)
-    font_maly = pygame.font.Font(slozka / "flappy-font.ttf", 19)
+    font_velky = pygame.font.Font(os.path.join(SLOZKA_OBRAZKY, "flappy-font.ttf"), 30)
+    font_maly = pygame.font.Font(os.path.join(SLOZKA_OBRAZKY, "flappy-font.ttf"), 19)
 
-    # promenne jednoho kola hry
+    # vychozi hodnoty pro zacatek hry
     bird_x = 200
     bird_y = 250.0
     rychlost = 0.0
-    zem_x = 0
+    zem_x = 0.0
 
     trubky = []
-    timer_trubek = 0
+    rychlost_trubek = ZAKLADNI_RYCHLOST
+    vzdalenost_trubek = 200.0
     skore = 0
-    cas_ms = 0
+    pocet_snimku = 0
     hra_zacala = False
     game_over = False
     ulozene = False
     ziskane_ach = []
-    stav_ulozeni = {"zprava": "", "ok": False}
-
-    # reset vsech promennych pred novym kolem
-    def reset_hry():
-        nonlocal bird_y, rychlost, trubky, timer_trubek, skore, cas_ms
-        nonlocal hra_zacala, game_over, ulozene, ziskane_ach, stav_ulozeni
-        bird_y = 250.0
-        rychlost = 0.0
-        trubky = []
-        timer_trubek = 45
-        skore = 0
-        cas_ms = 0
-        hra_zacala = False
-        game_over = False
-        ulozene = False
-        ziskane_ach = []
-        stav_ulozeni = {"zprava": "", "ok": False}
-
-    # konec kola -> zjisti achievementy a odesle vysledek pres Flask API
-    def konec_kola():
-        nonlocal game_over, ulozene, ziskane_ach
-        game_over = True
-        if ulozene:
-            return
-        ulozene = True
-
-        ziskane_ach = zjisti_achievementy(skore)
-        cas_s = max(1, cas_ms // 1000)
-
-        if auth_token:
-            stav_ulozeni["zprava"] = "UKLADAM DO DB..."
-            odesli_skore_api(auth_token, skore, cas_s, stav_ulozeni)
-        else:
-            stav_ulozeni["zprava"] = "NEPRIHLASEN - SKORE NEULOZENO"
-
-    reset_hry()
 
     # hlavni herni smycka
     while True:
-        dt_ms = clock.tick(60)
+        clock.tick(60)
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -172,27 +128,54 @@ def spust_hru(screen, fly_up_key=pygame.K_UP, auth_token=None, jmeno_hrace="HOST
                 if event.key == pygame.K_ESCAPE:
                     return "menu"
                 elif game_over and event.key in (pygame.K_SPACE, pygame.K_r, pygame.K_RETURN):
-                    reset_hry()
+                    # restart kola
+                    bird_y = 250.0
+                    rychlost = 0.0
+                    trubky = []
+                    rychlost_trubek = ZAKLADNI_RYCHLOST
+                    vzdalenost_trubek = 200.0
+                    skore = 0
+                    pocet_snimku = 0
+                    hra_zacala = False
+                    game_over = False
+                    ulozene = False
+                    ziskane_ach = []
                 elif not game_over and event.key == fly_up_key:
                     hra_zacala = True
                     rychlost = SKOK
 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if game_over:
-                    reset_hry()
+                    # restart kola mysi
+                    bird_y = 250.0
+                    rychlost = 0.0
+                    trubky = []
+                    rychlost_trubek = ZAKLADNI_RYCHLOST
+                    vzdalenost_trubek = 200.0
+                    skore = 0
+                    pocet_snimku = 0
+                    hra_zacala = False
+                    game_over = False
+                    ulozene = False
+                    ziskane_ach = []
                 else:
                     hra_zacala = True
                     rychlost = SKOK
 
         # posun zeme
         if not game_over:
-            zem_x -= RYCHLOST_TRUBEK
+            zem_x -= rychlost_trubek
             if zem_x <= -340:
-                zem_x = 0
+                zem_x = 0.0
 
         # pohyb ptaka a trubek
         if hra_zacala and not game_over:
-            cas_ms += dt_ms
+            pocet_snimku += 1
+
+            # trubky postupne zrychluji az do maximalni rychlosti
+            if rychlost_trubek < MAX_RYCHLOST:
+                rychlost_trubek += ZRYCHLENI
+
             rychlost += GRAVITACE
             if rychlost > 10:
                 rychlost = 10
@@ -202,64 +185,75 @@ def spust_hru(screen, fly_up_key=pygame.K_UP, auth_token=None, jmeno_hrace="HOST
                 bird_y = 20
                 rychlost = 0
 
-            timer_trubek += 1
-            if timer_trubek >= 95:
-                timer_trubek = 0
+            # pridani nove trubky po ujeti stejne vzdalenosti
+            vzdalenost_trubek += rychlost_trubek
+            if vzdalenost_trubek >= 380:
+                vzdalenost_trubek = 0.0
                 mezera_y = random.randint(135, ZEM_Y - 135)
-                trubky.append({"x": SIRKA + 50, "mezera_y": mezera_y, "projeta": False})
+                trubky.append({"x": float(SIRKA + 50), "mezera_y": mezera_y, "projeta": False})
 
             ptak_rect = ptak_obr.get_rect(center=(bird_x, int(bird_y)))
             ptak_hitbox = ptak_rect.inflate(-10, -8)
 
+            # kontrola padu na zem
             if ptak_hitbox.bottom >= ZEM_Y:
                 bird_y = ZEM_Y - 18
-                konec_kola()
+                game_over = True
 
+            # posun trubek, skore a kolize
             nove_trubky = []
             for t in trubky:
-                t["x"] -= RYCHLOST_TRUBEK
-                horni_rect = trubka_nahore.get_rect(midbottom=(t["x"], t["mezera_y"] - MEZERA // 2))
-                dolni_rect = trubka_dole.get_rect(midtop=(t["x"], t["mezera_y"] + MEZERA // 2))
+                t["x"] -= rychlost_trubek
+                horni_rect = trubka_nahore.get_rect(midbottom=(int(t["x"]), t["mezera_y"] - MEZERA // 2))
+                dolni_rect = trubka_dole.get_rect(midtop=(int(t["x"]), t["mezera_y"] + MEZERA // 2))
 
                 skore = aktualizuj_skore(skore, t, bird_x)
 
                 if ptak_hitbox.colliderect(horni_rect) or ptak_hitbox.colliderect(dolni_rect):
-                    konec_kola()
+                    game_over = True
 
                 if t["x"] > -80:
                     nove_trubky.append(t)
             trubky = nove_trubky
 
-        # vykresleni sceny
+            # ulozeni vysledku pri prohre (jen jednou)
+            if game_over and not ulozene:
+                ulozene = True
+                ziskane_ach = zjisti_achievementy(skore)
+                cas_s = max(1, pocet_snimku // 60)
+                odesli_skore(auth_token, skore, cas_s)
+
+        # vykresleni pozadi a trubek
         screen.blit(pozadi, (0, 0))
         for t in trubky:
-            horni_rect = trubka_nahore.get_rect(midbottom=(t["x"], t["mezera_y"] - MEZERA // 2))
-            dolni_rect = trubka_dole.get_rect(midtop=(t["x"], t["mezera_y"] + MEZERA // 2))
+            horni_rect = trubka_nahore.get_rect(midbottom=(int(t["x"]), t["mezera_y"] - MEZERA // 2))
+            dolni_rect = trubka_dole.get_rect(midtop=(int(t["x"]), t["mezera_y"] + MEZERA // 2))
             screen.blit(trubka_nahore, horni_rect)
             screen.blit(trubka_dole, dolni_rect)
 
-        for gx in range(zem_x, SIRKA + 340, 340):
+        for gx in range(int(zem_x), SIRKA + 340, 340):
             screen.blit(zem_obr, (gx, ZEM_Y))
 
         screen.blit(ptak_obr, ptak_obr.get_rect(center=(bird_x, int(bird_y))))
 
-        # vykresleni skore a info behem hry (na game over se nezobrazuje)
+        # vykresleni skore a casu pri hre
         if not game_over:
             skore_text = str(skore)
-            celkova_sirka = len(skore_text) * 35
-            start_x = (SIRKA - celkova_sirka) // 2
-            for idx, znak in enumerate(skore_text):
-                screen.blit(cisla[znak], (start_x + idx * 35, 25))
+            start_x = (SIRKA - len(skore_text) * 35) // 2
+            pozice_x = start_x
+            for znak in skore_text:
+                screen.blit(cisla[znak], (pozice_x, 25))
+                pozice_x += 35
 
             screen.blit(font_maly.render("HRAC: " + jmeno_hrace.upper(), True, (255, 255, 255)), (15, 15))
-            screen.blit(font_maly.render("CAS: " + str(cas_ms // 1000), True, (255, 255, 255)), (15, 40))
+            screen.blit(font_maly.render("CAS: " + str(pocet_snimku // 60), True, (255, 255, 255)), (15, 40))
 
         if not hra_zacala and not game_over:
             klavesa_txt = pygame.key.name(fly_up_key).upper()
             info = font_velky.render("PRESS " + klavesa_txt + " TO FLY", True, (255, 230, 0))
             screen.blit(info, info.get_rect(center=(SIRKA // 2, 165)))
 
-        # obrazovka po prohre (vlevo MEDAL + ikona, vpravo SCORE a CAS)
+        # obrazovka po prohre
         if game_over:
             tmave = pygame.Surface((SIRKA, VYSKA), pygame.SRCALPHA)
             tmave.fill((0, 0, 0, 120))
@@ -270,20 +264,20 @@ def spust_hru(screen, fly_up_key=pygame.K_UP, auth_token=None, jmeno_hrace="HOST
             panel_rect = gameover_panel_obr.get_rect(center=(SIRKA // 2, 305))
             screen.blit(gameover_panel_obr, panel_rect)
 
-            # leva cast panelu - napis MEDAL vzdy, obrazek jen pokud hrac ziskal achievement
+            # leva strana panelu - medal
             medal_txt = font_maly.render("MEDAL", True, (255, 230, 90))
             screen.blit(medal_txt, medal_txt.get_rect(center=(panel_rect.left + 125, panel_rect.top + 45)))
             if len(ziskane_ach) > 0:
-                nejvyssi_nazev, _ = ziskane_ach[-1]
+                nejvyssi_nazev = ziskane_ach[-1][0]
                 obr_ach = ach_obrazky[nejvyssi_nazev]
                 screen.blit(obr_ach, obr_ach.get_rect(center=(panel_rect.left + 125, panel_rect.top + 138)))
 
-            # prava cast panelu - SCORE a CAS pod sebou
+            # prava strana panelu - SCORE a CAS
             prav_x = panel_rect.right - 125
             lbl_score = font_maly.render("SCORE", True, (255, 230, 90))
             val_score = font_velky.render(str(skore), True, (255, 255, 255))
             lbl_cas = font_maly.render("CAS", True, (255, 230, 90))
-            val_cas = font_velky.render(str(max(1, cas_ms // 1000)), True, (255, 255, 255))
+            val_cas = font_velky.render(str(max(1, pocet_snimku // 60)), True, (255, 255, 255))
 
             screen.blit(lbl_score, lbl_score.get_rect(center=(prav_x, panel_rect.top + 45)))
             screen.blit(val_score, val_score.get_rect(center=(prav_x, panel_rect.top + 86)))

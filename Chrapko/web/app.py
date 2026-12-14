@@ -1,20 +1,18 @@
 # webova cast projektu Flappy Bird ve Flasku + SQLite3 databaze + API pro hru
+import os
 import secrets
 import sqlite3
-from datetime import timedelta
-from pathlib import Path
-from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-WEB_SLOZKA = Path(__file__).resolve().parent
-PROJEKT_SLOZKA = WEB_SLOZKA.parent
-DB_CESTA = PROJEKT_SLOZKA / "database" / "flappy.db"
-OBRAZKY_SLOZKA = PROJEKT_SLOZKA / "src" / "obrazky"
-DIAGRAMY_SLOZKA = PROJEKT_SLOZKA / "docs" / "diagramy"
+WEB_SLOZKA = os.path.dirname(os.path.abspath(__file__))
+PROJEKT_SLOZKA = os.path.dirname(WEB_SLOZKA)
+DB_CESTA = os.path.join(PROJEKT_SLOZKA, "database", "flappy.db")
+OBRAZKY_SLOZKA = os.path.join(PROJEKT_SLOZKA, "src", "obrazky")
+DIAGRAMY_SLOZKA = os.path.join(PROJEKT_SLOZKA, "docs", "diagramy")
 
-app = Flask(__name__, template_folder=str(WEB_SLOZKA), static_folder=str(WEB_SLOZKA / "static"))
+app = Flask(__name__, template_folder=WEB_SLOZKA, static_folder=os.path.join(WEB_SLOZKA, "static"))
 app.secret_key = "flappy_secret_2026_chrapko"
-app.permanent_session_lifetime = timedelta(days=7)
 
 # tokeny prihlasenych hracu ze hry (token -> user_id)
 active_tokens = {}
@@ -35,7 +33,7 @@ ACH_OBRAZKY = {
 }
 
 
-# overeni hesla (podporuje jak zahashovane heslo z registrace, tak kratke vzorove heslo)
+# overeni hesla (podporuje zahashovane heslo i kratke testovaci heslo)
 def over_heslo(ulozene, zadane):
     if ulozene.startswith("pbkdf2:") or ulozene.startswith("scrypt:"):
         return check_password_hash(ulozene, zadane)
@@ -49,7 +47,7 @@ def get_db():
     return conn
 
 
-# vytvoreni tabulek a 4 achievementu pri startu pokud jeste neexistuji
+# vytvoreni tabulek pri startu pokud neexistuji
 def _init_db():
     conn = get_db()
     cursor = conn.cursor()
@@ -132,7 +130,7 @@ def register():
                     (user_id, "up"),
                 )
                 conn.commit()
-                return redirect(url_for("login"))
+                return redirect("/login")
             except sqlite3.IntegrityError:
                 error = "Toto jmeno je jiz obsazeno."
             finally:
@@ -154,10 +152,9 @@ def login():
         row = cursor.fetchone()
         conn.close()
         if row and over_heslo(row[1], password):
-            session.permanent = True
             session["user_id"] = row[0]
             session["username"] = username
-            return redirect(url_for("home"))
+            return redirect("/")
         else:
             error = "Nespravne jmeno nebo heslo."
     return render_template("login.html", hrac=session.get("username"), error=error)
@@ -167,10 +164,10 @@ def login():
 @app.route("/logout")
 def logout():
     session.clear()
-    return redirect(url_for("home"))
+    return redirect("/")
 
 
-# leaderboard TOP 10 podle projetych trubek vcetne achievementu z toho runu
+# leaderboard TOP 10 podle trubek
 @app.route("/leaderboard")
 @app.route("/leaderboard.html")
 def leaderboard():
@@ -222,7 +219,7 @@ def er_diagram():
     return send_from_directory(DIAGRAMY_SLOZKA, "ER diagram.png")
 
 
-# PNG obrazky achievementu (20, 50, 60, 100)
+# PNG obrazky achievementu
 @app.route("/obrazek/<nazev>")
 def obrazek_achievementu(nazev):
     if nazev in ("20.png", "50.png", "60.png", "100.png"):
@@ -230,7 +227,7 @@ def obrazek_achievementu(nazev):
     return "Nenalezeno", 404
 
 
-# API pro prihlaseni ze hry (vraci token + ulozenou klavesu)
+# API pro prihlaseni ze hry
 @app.route("/api/login", methods=["POST"])
 def api_login():
     data = request.get_json(silent=True) or {}
@@ -261,7 +258,7 @@ def api_login():
     return jsonify({"success": False, "error": "Nespravne jmeno nebo heslo."})
 
 
-# API pro ulozeni skore, casu a ziskanych achievementu ze hry
+# API pro ulozeni skore, casu a achievementu ze hry
 @app.route("/api/score", methods=["POST"])
 def api_score():
     data = request.get_json(silent=True) or {}
@@ -280,7 +277,6 @@ def api_score():
     )
     hra_id = cursor.lastrowid
 
-    # automaticky zapis ziskanych achievementu (20, 50, 60, 100 trubek)
     for limit, nazev, _ in ACHIEVEMENTY:
         if score >= limit:
             cursor.execute("INSERT OR IGNORE INTO tag (nazev) VALUES (?)", (nazev,))
