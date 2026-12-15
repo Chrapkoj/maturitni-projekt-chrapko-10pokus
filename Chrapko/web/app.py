@@ -306,9 +306,14 @@ def api_keybind():
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT OR REPLACE INTO nastaveni (id, key_binds) VALUES (?, ?)",
-        (user_id, key_binds),
+        "UPDATE nastaveni SET key_binds = ? WHERE id = ?",
+        (key_binds, user_id),
     )
+    if cursor.rowcount == 0:
+        cursor.execute(
+            "INSERT INTO nastaveni (id, key_binds) VALUES (?, ?)",
+            (user_id, key_binds),
+        )
     conn.commit()
     conn.close()
     return jsonify({"success": True})
