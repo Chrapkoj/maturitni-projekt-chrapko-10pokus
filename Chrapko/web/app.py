@@ -5,16 +5,18 @@ import sqlite3
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+# cesty ke slozkam webu, databaze, obrazku a diagramu
 WEB_SLOZKA = os.path.dirname(os.path.abspath(__file__))
 PROJEKT_SLOZKA = os.path.dirname(WEB_SLOZKA)
 DB_CESTA = os.path.join(PROJEKT_SLOZKA, "database", "flappy.db")
 OBRAZKY_SLOZKA = os.path.join(PROJEKT_SLOZKA, "src", "obrazky")
 DIAGRAMY_SLOZKA = os.path.join(PROJEKT_SLOZKA, "docs", "diagramy")
 
+# nastaveni Flask aplikace
 app = Flask(__name__, template_folder=WEB_SLOZKA, static_folder=os.path.join(WEB_SLOZKA, "static"))
 app.secret_key = "flappy_secret_2026_chrapko"
 
-# tokeny prihlasenych hracu ze hry (token -> user_id)
+# slovnik tokenu prihlasenych hracu ze hry (token -> id hrace)
 active_tokens = {}
 
 # achievementy podle poctu projetych trubek
@@ -25,6 +27,7 @@ ACHIEVEMENTY = [
     (100, "100 trubek", "100.png"),
 ]
 
+# prevod nazvu achievementu na nazev PNG souboru pro HTML sablonu
 ACH_OBRAZKY = {
     "20 trubek": "20.png",
     "50 trubek": "50.png",
@@ -33,21 +36,21 @@ ACH_OBRAZKY = {
 }
 
 
-# overeni hesla (podporuje zahashovane heslo i kratke testovaci heslo)
+# overi zadane heslo proti heslu v databazi (umi hash z registrace i kratke testovaci heslo)
 def over_heslo(ulozene, zadane):
     if ulozene.startswith("pbkdf2:") or ulozene.startswith("scrypt:"):
         return check_password_hash(ulozene, zadane)
     return ulozene == zadane
 
 
-# pripojeni k SQLite3 databazi
+# otevre pripojeni k SQLite3 databazi flappy.db a zapne kontrolu cizich klicu
 def get_db():
     conn = sqlite3.connect(DB_CESTA)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-# vytvoreni tabulek pri startu pokud neexistuji
+# vytvori vsechny tabulky a 4 zakladni achievementy pokud v databazi jeste nejsou
 def _init_db():
     conn = get_db()
     cursor = conn.cursor()
@@ -98,14 +101,14 @@ def _init_db():
 _init_db()
 
 
-# hlavni stranka
+# zobrazi uvodni stranku webu
 @app.route("/")
 @app.route("/index.html")
 def home():
     return render_template("index.html", hrac=session.get("username"))
 
 
-# registrace noveho uzivatele
+# stranka pro registraci noveho hrace a vytvoreni vychoziho nastaveni klavesy
 @app.route("/registrace", methods=["GET", "POST"])
 @app.route("/register", methods=["GET", "POST"])
 @app.route("/registrace.html", methods=["GET", "POST"])
@@ -138,7 +141,7 @@ def register():
     return render_template("registrace.html", hrac=session.get("username"), error=error)
 
 
-# prihlaseni uzivatele na webu
+# stranka pro prihlaseni hrace na webu (ulozi uzivatele do session)
 @app.route("/login", methods=["GET", "POST"])
 @app.route("/login.html", methods=["GET", "POST"])
 def login():
@@ -160,14 +163,14 @@ def login():
     return render_template("login.html", hrac=session.get("username"), error=error)
 
 
-# odhlaseni
+# odhlasi hrace z webu a smaze jeho session
 @app.route("/logout")
 def logout():
     session.clear()
     return redirect("/")
 
 
-# leaderboard TOP 10 podle trubek
+# zobrazi zebricek TOP 10 nejlepsich her vcetne ziskanych achievementu
 @app.route("/leaderboard")
 @app.route("/leaderboard.html")
 def leaderboard():
@@ -175,6 +178,7 @@ def leaderboard():
     try:
         conn = get_db()
         cursor = conn.cursor()
+        # JOIN spoji hru, hrace a jeho achievementy do jedne tabulky
         cursor.execute("""
             SELECT u.jmeno, h.score, h.cas,
                    GROUP_CONCAT(t.nazev, ', ') AS tagy
@@ -199,27 +203,27 @@ def leaderboard():
     )
 
 
-# stranka s pravidly
+# zobrazi stranku s pravidly hry a prehledem achievementu
 @app.route("/pravidla")
 @app.route("/pravidla.html")
 def pravidla():
     return render_template("pravidla.html", hrac=session.get("username"))
 
 
-# stranka s ER diagramem
+# zobrazi stranku s ER diagramem databaze
 @app.route("/diagramy")
 @app.route("/diagramy.html")
 def diagramy():
     return render_template("diagramy.html", hrac=session.get("username"))
 
 
-# obrazek ER diagramu
+# posle obrazek ER diagramu prohlizeci
 @app.route("/er-diagram")
 def er_diagram():
     return send_from_directory(DIAGRAMY_SLOZKA, "ER diagram.png")
 
 
-# PNG obrazky achievementu
+# posle PNG obrazek konkretniho achievementu (20, 50, 60 nebo 100)
 @app.route("/obrazek/<nazev>")
 def obrazek_achievementu(nazev):
     if nazev in ("20.png", "50.png", "60.png", "100.png"):
@@ -227,7 +231,7 @@ def obrazek_achievementu(nazev):
     return "Nenalezeno", 404
 
 
-# API pro prihlaseni ze hry
+# API pro prihlaseni ze hry - overi heslo, vytvori token a vrati ulozenou klavesu
 @app.route("/api/login", methods=["POST"])
 def api_login():
     data = request.get_json(silent=True) or {}
@@ -258,7 +262,7 @@ def api_login():
     return jsonify({"success": False, "error": "Nespravne jmeno nebo heslo."})
 
 
-# API pro ulozeni skore, casu a achievementu ze hry
+# API pro ulozeni skore, casu a ziskanych achievementu po konci hry
 @app.route("/api/score", methods=["POST"])
 def api_score():
     data = request.get_json(silent=True) or {}
@@ -277,6 +281,7 @@ def api_score():
     )
     hra_id = cursor.lastrowid
 
+    # zapise do databaze vsechny achievementy, na ktere hrac dosahl
     for limit, nazev, _ in ACHIEVEMENTY:
         if score >= limit:
             cursor.execute("INSERT OR IGNORE INTO tag (nazev) VALUES (?)", (nazev,))
@@ -293,7 +298,7 @@ def api_score():
     return jsonify({"success": True})
 
 
-# API pro ulozeni klavesy z Settings ve hre
+# API pro ulozeni zmenene klavesy z menu Settings do tabulky nastaveni (UPDATE)
 @app.route("/api/keybind", methods=["POST"])
 def api_keybind():
     data = request.get_json(silent=True) or {}

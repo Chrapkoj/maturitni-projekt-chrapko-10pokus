@@ -1,4 +1,4 @@
-# hlavni menu, prihlaseni, nastaveni klaves a spusteni Flask webu
+# hlavni menu, prihlaseni, nastaveni klaves a automaticke spusteni webu
 import json
 import os
 import subprocess
@@ -8,25 +8,27 @@ import webbrowser
 import pygame
 from game import SERVER_URL, spust_hru
 
+# cesty ke slozkam projektu
 SLOZKA_SRC = os.path.dirname(os.path.abspath(__file__))
 SLOZKA_PROJEKT = os.path.dirname(SLOZKA_SRC)
 SLOZKA_OBRAZKY = os.path.join(SLOZKA_SRC, "obrazky")
 
 
-# spusti Flask server na pozadi
+# spusti Flask webovy server na pozadi, aby fungovalo prihlasovani a ukladani skore
 def spust_web_server():
     web_cesta = os.path.join(SLOZKA_PROJEKT, "web", "app.py")
     if not os.path.exists(web_cesta):
         print("CHYBA: web/app.py nenalezen")
         return None, None
 
+    # zapisuje vystup Flasku do souboru flask.log
     log_cesta = os.path.join(SLOZKA_PROJEKT, "flask.log")
     log_soubor = open(log_cesta, "w")
     proces = subprocess.Popen([sys.executable, web_cesta], stdout=log_soubor, stderr=log_soubor)
     return proces, log_soubor
 
 
-# posle POST pozadavek na Flask server
+# posle data jako JSON na zadanou adresu Flask serveru a vrati odpoved
 def posli_json(url, data):
     telo = json.dumps(data).encode("utf-8")
     req = urllib.request.Request(url, data=telo, headers={"Content-Type": "application/json"})
@@ -34,16 +36,18 @@ def posli_json(url, data):
     return json.loads(odpoved.read().decode("utf-8"))
 
 
+# hlavni funkce pro okno menu (login -> hlavni menu -> settings / hra)
 def spust_menu():
+    # zapnuti pygame a vytvoreni okna 800x600
     pygame.init()
     screen = pygame.display.set_mode((800, 600))
     pygame.display.set_caption("Flappy Bird")
     clock = pygame.time.Clock()
 
-    # zapne Flask server pro web a databazi
+    # spusti web server na pozadi hned pri otevreni hry
     web_proces, flask_log = spust_web_server()
 
-    # nacteni obrazku
+    # nacteni pozadi a obrazku tlacitek
     pozadi = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "background-night.png")).convert()
     pozadi = pygame.transform.smoothscale(pozadi, (800, 600))
 
@@ -56,13 +60,13 @@ def spust_menu():
     exit_obr = pygame.image.load(os.path.join(SLOZKA_OBRAZKY, "exit.png")).convert_alpha()
     exit_obr = pygame.transform.smoothscale(exit_obr, (260, 89))
 
-    # pozice tlacitek
+    # nastaveni polohy tlacitek na obrazovce
     start_tlacitko = start_obr.get_rect(center=(400, 235))
     settings_tlacitko = settings_obr.get_rect(center=(400, 335))
     exit_tlacitko = exit_obr.get_rect(center=(400, 435))
     settings_nadpis = settings_obr.get_rect(center=(400, 130))
 
-    # fonty
+    # nacteni vlastniho pixeloveho fontu v ruznych velikostech
     font_cesta = os.path.join(SLOZKA_OBRAZKY, "flappy-font.ttf")
     title_font = pygame.font.Font(font_cesta, 52)
     title = title_font.render("FLAPPY BIRD", True, (255, 255, 255))
@@ -73,13 +77,13 @@ def spust_menu():
     back_text = back_font.render("BACK (ESC)", True, (255, 255, 255))
     back_tlacitko = back_text.get_rect(center=(400, 515))
 
-    # nastaveni klavesy a prihlaseni
+    # vychozi klavesa pro skok a stav prihlaseni hrace
     fly_up_key = pygame.K_UP
     ceka_na_klavesu = False
     auth_token = None
     jmeno_hrace = "HOST"
 
-    # promenne pro login
+    # textova pole a tlacitka pro prihlasovaci obrazovku
     login_jmeno = ""
     login_heslo = ""
     vybrane_pole = "jmeno"
@@ -90,13 +94,15 @@ def spust_menu():
     btn_login = pygame.Rect(220, 385, 170, 48)
     btn_reg = pygame.Rect(410, 385, 170, 48)
 
+    # zacina se na login obrazovce (stavy jsou: "login", "menu", "settings")
     stav = "login"
     run = True
 
+    # hlavni smycka menu
     while run:
         clock.tick(60)
 
-        # text v nastaveni
+        # priprava textu podle toho, jestli se ceka na stisk nove klavesy
         if ceka_na_klavesu:
             bind_label = "FLY UP = PRESS ANY KEY..."
             bind_color = (255, 220, 0)
@@ -108,7 +114,7 @@ def spust_menu():
         bind_text = settings_font.render(bind_label, True, bind_color)
         bind_tlacitko = bind_text.get_rect(center=(400, 300))
 
-        # spodni tlacitka v menu
+        # spodni textova tlacitka v hlavnim menu a na loginu
         web_surf = small_font.render("OTEVRIT WEB", True, (130, 210, 255))
         web_rect = web_surf.get_rect(center=(280, 535))
 
@@ -122,12 +128,13 @@ def spust_menu():
         skip_surf = small_font.render("HRAT BEZ PRIHLASENI", True, (190, 200, 220))
         skip_rect = skip_surf.get_rect(center=(400, 520))
 
-        # kontrola udalosti
+        # zpracovani vstupu z klavesnice a mysi
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 run = False
 
             elif event.type == pygame.KEYDOWN:
+                # psani jmena/hesla a potvrzeni Enterem na login obrazovce
                 if stav == "login":
                     if event.key == pygame.K_TAB:
                         if vybrane_pole == "jmeno":
@@ -168,6 +175,7 @@ def spust_menu():
                         elif vybrane_pole == "heslo" and len(login_heslo) < 50:
                             login_heslo += event.unicode
 
+                # zmena klavesy pro skok nebo navrat z nastaveni
                 elif stav == "settings":
                     if ceka_na_klavesu:
                         if event.key != pygame.K_ESCAPE:
@@ -185,6 +193,7 @@ def spust_menu():
                         stav = "menu"
 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                # klikani na tlacitka a policka v loginu
                 if stav == "login":
                     if box_jmeno.collidepoint(event.pos):
                         vybrane_pole = "jmeno"
@@ -220,6 +229,7 @@ def spust_menu():
                         jmeno_hrace = "HOST"
                         stav = "menu"
 
+                # klikani na tlacitka v hlavnim menu
                 elif stav == "menu":
                     if start_tlacitko.collidepoint(event.pos):
                         vysledek = spust_hru(screen, fly_up_key, auth_token, jmeno_hrace)
@@ -238,6 +248,7 @@ def spust_menu():
                         login_zprava = ""
                         stav = "login"
 
+                # klikani na tlacitka v nastaveni
                 elif stav == "settings":
                     if bind_tlacitko.collidepoint(event.pos):
                         ceka_na_klavesu = True
@@ -245,7 +256,7 @@ def spust_menu():
                         ceka_na_klavesu = False
                         stav = "menu"
 
-        # vykresleni pozadi
+        # vykresleni pozadi a aktualni obrazovky
         screen.blit(pozadi, (0, 0))
 
         if stav == "login":
@@ -289,7 +300,7 @@ def spust_menu():
 
         pygame.display.flip()
 
-    # vypnuti Flask serveru po zavreni okna
+    # po zavreni hry vypne i webovy server na pozadi
     if web_proces is not None and web_proces.poll() is None:
         web_proces.terminate()
     if flask_log is not None:
