@@ -223,11 +223,40 @@ def er_diagram():
     return send_from_directory(DIAGRAMY_SLOZKA, "ER diagram.png")
 
 
-# posle PNG obrazek konkretniho achievementu (20, 50, 60 nebo 100)
+# povolene obrazky ze slozky src/obrazky (medaile a screenshoty)
+POVOLENE_OBRAZKY = (
+    "20.png",
+    "50.png",
+    "60.png",
+    "100.png",
+    "screen_menu.png",
+    "screen_settings.png",
+    "screen_ready.png",
+    "screen_hra.png",
+    "screen_gameover.png",
+)
+
+# povolene vyvojove diagramy ze slozky docs/diagramy
+POVOLENE_DIAGRAMY = (
+    "diagram_herni_smycka.png",
+    "diagram_prihlaseni_skore.png",
+    "diagram_achievementy.png",
+)
+
+
+# posle PNG obrazek ze slozky src/obrazky (medaile nebo screenshoty)
 @app.route("/obrazek/<nazev>")
 def obrazek_achievementu(nazev):
-    if nazev in ("20.png", "50.png", "60.png", "100.png"):
+    if nazev in POVOLENE_OBRAZKY:
         return send_from_directory(OBRAZKY_SLOZKA, nazev)
+    return "Nenalezeno", 404
+
+
+# posle vyvojovy diagram ze slozky docs/diagramy
+@app.route("/diagram/<nazev>")
+def vyvojovy_diagram(nazev):
+    if nazev in POVOLENE_DIAGRAMY:
+        return send_from_directory(DIAGRAMY_SLOZKA, nazev)
     return "Nenalezeno", 404
 
 

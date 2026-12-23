@@ -116,13 +116,47 @@ th {
     margin-right: 4px;
 }
 
-/* obrazek ER diagramu */
+/* obrazek ER diagramu a vyvojovych diagramu */
 .diagram-obr {
     max-width: 100%;
     background-color: #ffffff;
     padding: 10px;
-    margin-top: 10px;
+    margin-top: 8px;
+    margin-bottom: 18px;
     box-sizing: border-box;
+    display: block;
+}
+
+.sekce-nadpis {
+    margin-top: 30px;
+    padding-top: 15px;
+    border-top: 1px solid #3c4f69;
+}
+
+/* galerie screenshotu ze hry */
+.galerie {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 15px;
+    margin-top: 12px;
+}
+
+.screen-karta {
+    background-color: #18212e;
+    border: 1px solid #3c4f69;
+    padding: 10px;
+}
+
+.screen-karta p {
+    margin: 0 0 8px 0;
+    font-weight: bold;
+    color: #ffd000;
+}
+
+.screen-obr {
+    width: 100%;
+    display: block;
+    border: 1px solid #3c4f69;
 }
 
 /* chybova hlaska ve formulari */
